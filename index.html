@@ -48,7 +48,7 @@
         캡처 <span id="badge-capture" class="tab-badge">0</span>
       </button>
       <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="daily">
-        데일리 로그 <span id="badge-daily" class="tab-badge">0/0</span>
+        일일 체크인 <span id="badge-daily" class="tab-badge">0/0</span>
       </button>
       <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="reflux">
         Inbox 환류 <span id="badge-unsynced" class="tab-badge is-accent" hidden>0</span>
@@ -68,7 +68,7 @@
             id="capture-text"
             class="capture-textarea"
             rows="3"
-            placeholder="이동 중 생각, 할 일, 짧은 메모를 3초 만에 적어두세요... (Ctrl+Enter 저장)"
+            placeholder="이동 중 생각, 할 일, 아이디어를 3초 만에 적어두세요... (Ctrl+Enter 저장)"
             maxlength="2000"
           ></textarea>
           <div class="capture-footer">
@@ -90,141 +90,131 @@
         <div id="capture-list" class="item-list"></div>
       </section>
 
-      <!-- TAB 2: DAILY LOG (ZERO-BASE 2-MIN CHECK-IN) -->
+      <!-- TAB 2: ZERO-BASE DAILY LOG -->
       <section id="panel-daily" class="panel" role="tabpanel" hidden>
-        <div class="section-head">
-          <h2 class="section-title">하루 2분 데일리 로그</h2>
-          <span id="daily-sync-pill" class="pill">미기록</span>
-        </div>
-
-        <!-- Card 1: Morning Energy & Sleep -->
+        <!-- Card 1: Energy Floor -->
         <div class="card">
           <div class="card-head">
             <div>
-              <h3 class="section-title">수면 · 기상 컨디션</h3>
-              <p class="card-sub">아침 20초 · 하루 실행력을 좌우하는 1순위 기저 변수</p>
+              <h2 class="section-title">에너지 바닥선</h2>
+              <p class="card-sub">최악의 날엔 수면·완료·누수 3가지만 15초 만에 찍고 종료하세요.</p>
             </div>
-            <strong id="sleep-display" class="progress-text">-</strong>
+            <span id="daily-sync-pill" class="pill">미기록</span>
           </div>
 
-          <div class="sleep-stepper">
-            <button id="sleep-dec-btn" class="step-btn" type="button" aria-label="수면 0.5시간 감소">-0.5h</button>
-            <input
-              id="sleep-hours-input"
-              class="field-input sleep-input"
-              type="number"
-              min="0"
-              max="16"
-              step="0.5"
-              placeholder="수면(시간)"
-              aria-label="수면 시간"
-            >
-            <button id="sleep-inc-btn" class="step-btn" type="button" aria-label="수면 0.5시간 증가">+0.5h</button>
-          </div>
-
-          <div class="chip-row compact" role="group" aria-label="수면 빠른 선택">
-            <button type="button" class="preset-chip" data-sleep-preset="5">5h</button>
-            <button type="button" class="preset-chip" data-sleep-preset="6">6h</button>
-            <button type="button" class="preset-chip" data-sleep-preset="6.5">6.5h</button>
-            <button type="button" class="preset-chip" data-sleep-preset="7">7h</button>
-            <button type="button" class="preset-chip" data-sleep-preset="7.5">7.5h</button>
-            <button type="button" class="preset-chip" data-sleep-preset="8">8h</button>
-          </div>
-
-          <div class="field-block">
-            <span class="field-label">기상 직후 컨디션 (1~5)</span>
-            <div class="scale-row" role="group" aria-label="기상 컨디션 1에서 5">
-              <button type="button" class="scale-btn" data-morning-energy="1">1<span>최악</span></button>
-              <button type="button" class="scale-btn" data-morning-energy="2">2<span>낮음</span></button>
-              <button type="button" class="scale-btn" data-morning-energy="3">3<span>보통</span></button>
-              <button type="button" class="scale-btn" data-morning-energy="4">4<span>양호</span></button>
-              <button type="button" class="scale-btn" data-morning-energy="5">5<span>최상</span></button>
+          <div class="daily-field">
+            <div class="daily-label-row">
+              <label class="daily-label" for="daily-sleep-input">수면 시간 (<code>sleep_hours</code>)</label>
+              <span class="daily-hint">0.5시간 단위</span>
+            </div>
+            <div class="sleep-stepper">
+              <button id="sleep-dec-btn" class="step-btn" type="button" aria-label="수면 0.5시간 감소">-0.5h</button>
+              <input
+                id="daily-sleep-input"
+                class="field-input sleep-input"
+                type="number"
+                min="0"
+                max="24"
+                step="0.5"
+                inputmode="decimal"
+                placeholder="예: 7.0"
+              >
+              <button id="sleep-inc-btn" class="step-btn" type="button" aria-label="수면 0.5시간 증가">+0.5h</button>
             </div>
           </div>
+
+          <div class="daily-field">
+            <div class="daily-label-row">
+              <span class="daily-label">기상 컨디션 (<code>morning_energy</code>)</span>
+              <span id="morning-energy-label" class="daily-hint">미선택</span>
+            </div>
+            <div class="rating-row" role="group" aria-label="기상 컨디션 1에서 5">
+              <button type="button" class="rating-btn" data-morning-energy="1">1</button>
+              <button type="button" class="rating-btn" data-morning-energy="2">2</button>
+              <button type="button" class="rating-btn" data-morning-energy="3">3</button>
+              <button type="button" class="rating-btn" data-morning-energy="4">4</button>
+              <button type="button" class="rating-btn" data-morning-energy="5">5</button>
+            </div>
+          </div>
+
+          <label id="body-floor-wrap" class="floor-toggle">
+            <input id="daily-body-floor" type="checkbox">
+            <div class="floor-toggle-copy">
+              <strong>신체 바닥선 유지 (<code>body_floor</code>)</strong>
+              <span>운동 · 산책 · 외출 중 1가지 이상 실천</span>
+            </div>
+            <span id="body-floor-status" class="floor-badge">X</span>
+          </label>
         </div>
 
-        <!-- Card 2: Core Targets (1~3) & Output Rating -->
+        <!-- Card 2: Output & Targets -->
         <div class="card">
           <div class="card-head">
             <div>
-              <h3 class="section-title">핵심 목표 (최대 3개) · 산출</h3>
-              <p class="card-sub">끝이 보이는 완료 단위만 적고 0/1로 정산합니다.</p>
+              <h2 class="section-title">오늘의 핵심 목표 (최대 3개)</h2>
+              <p class="card-sub">끝이 보이는 완료 단위로 적고, 마감한 것만 체크합니다.</p>
             </div>
-            <strong id="target-progress-text" class="progress-text">0/0</strong>
+            <strong id="daily-target-progress" class="progress-text">0/0</strong>
           </div>
 
-          <form id="target-form" class="target-form">
+          <div class="progress-track" aria-hidden="true">
+            <div id="daily-target-fill" class="progress-fill" style="width: 0%"></div>
+          </div>
+
+          <form id="target-form" class="target-add-row">
             <input
               id="target-input"
               class="field-input"
               type="text"
               placeholder="예: 자료구조 3장 요약 완료 (최대 3개)"
               maxlength="120"
+              autocomplete="off"
             >
             <button id="target-add-btn" class="primary-btn compact" type="submit">추가</button>
           </form>
 
-          <div id="target-list" class="target-list"></div>
+          <div id="daily-target-list" class="target-list"></div>
 
-          <div class="field-block">
-            <span class="field-label">오늘 산출물 체감 만족도 (1~5)</span>
-            <div class="scale-row" role="group" aria-label="산출 만족도 1에서 5">
-              <button type="button" class="scale-btn" data-output-rating="1">1<span>매우낮음</span></button>
-              <button type="button" class="scale-btn" data-output-rating="2">2<span>아쉬움</span></button>
-              <button type="button" class="scale-btn" data-output-rating="3">3<span>보통</span></button>
-              <button type="button" class="scale-btn" data-output-rating="4">4<span>만족</span></button>
-              <button type="button" class="scale-btn" data-output-rating="5">5<span>충분함</span></button>
+          <div class="daily-field">
+            <div class="daily-label-row">
+              <span class="daily-label">산출 만족도 (<code>output_rating</code>)</span>
+              <span id="output-rating-label" class="daily-hint">미선택</span>
+            </div>
+            <div class="rating-row" role="group" aria-label="산출 만족도 1에서 5">
+              <button type="button" class="rating-btn" data-output-rating="1">1</button>
+              <button type="button" class="rating-btn" data-output-rating="2">2</button>
+              <button type="button" class="rating-btn" data-output-rating="3">3</button>
+              <button type="button" class="rating-btn" data-output-rating="4">4</button>
+              <button type="button" class="rating-btn" data-output-rating="5">5</button>
             </div>
           </div>
         </div>
 
-        <!-- Card 3: Body Floor & Top Leak (6 fixed categories) -->
+        <!-- Card 3: Top Leak -->
         <div class="card">
           <div class="card-head">
             <div>
-              <h3 class="section-title">신체 바닥선 · 최대 누수</h3>
-              <p class="card-sub">최악의 날에도 수면·완료·누수 1개만 찍고 끝내세요.</p>
+              <h2 class="section-title">오늘의 최대 누수 (<code>top_leak</code>)</h2>
+              <p class="card-sub">에너지·시간을 가장 많이 갉아먹은 주범 1개만 고릅니다.</p>
             </div>
           </div>
 
-          <button id="body-floor-btn" class="floor-toggle" type="button" aria-pressed="false">
-            <span class="floor-indicator" aria-hidden="true">X</span>
-            <span class="floor-copy">
-              <strong>신체 바닥선 (운동 · 외출 중 1개 이상)</strong>
-              <small id="body-floor-sub">미달성 — 오늘 바닥선을 지키면 탭하세요</small>
-            </span>
-          </button>
-
-          <div class="field-block">
-            <span class="field-label">오늘의 최대 누수 주범 (6종 고정)</span>
-            <div class="leak-grid" role="group" aria-label="최대 누수 6종">
-              <button type="button" class="leak-chip" data-top-leak="none">
-                <strong>누수 없음</strong><small>none</small>
-              </button>
-              <button type="button" class="leak-chip" data-top-leak="sleep_debt">
-                <strong>수면 · 피로</strong><small>sleep_debt</small>
-              </button>
-              <button type="button" class="leak-chip" data-top-leak="media_scroll">
-                <strong>영상 · SNS</strong><small>media_scroll</small>
-              </button>
-              <button type="button" class="leak-chip" data-top-leak="perfection_delay">
-                <strong>완벽주의 지연</strong><small>perfection_delay</small>
-              </button>
-              <button type="button" class="leak-chip" data-top-leak="unclear_goal">
-                <strong>목표 불명확</strong><small>unclear_goal</small>
-              </button>
-              <button type="button" class="leak-chip" data-top-leak="emotion_drain">
-                <strong>감정 소모</strong><small>emotion_drain</small>
-              </button>
-            </div>
+          <div class="leak-grid" role="group" aria-label="최대 누수 6종 선택">
+            <button type="button" class="leak-chip" data-leak="none">누수 없음</button>
+            <button type="button" class="leak-chip" data-leak="sleep_debt">수면·피로</button>
+            <button type="button" class="leak-chip" data-leak="media_scroll">영상·SNS</button>
+            <button type="button" class="leak-chip" data-leak="perfection_delay">완벽주의 지연</button>
+            <button type="button" class="leak-chip" data-leak="unclear_goal">목표 불명확</button>
+            <button type="button" class="leak-chip" data-leak="emotion_drain">감정 소모</button>
           </div>
 
           <input
-            id="leak-note-input"
+            id="daily-leak-note"
             class="field-input"
             type="text"
-            placeholder="누수가 터진 구체적 상황·시간대 (선택 1줄)"
+            placeholder="누수 상황 1줄 메모 (선택 · 예: 오후 3시 구조 고민하다 착수 지연)"
             maxlength="200"
+            autocomplete="off"
           >
         </div>
       </section>
@@ -263,7 +253,7 @@
           <div class="card-head">
             <div>
               <h2 class="section-title">구조화 JSON 백업 · 복원</h2>
-              <p class="card-sub"><code>daily_logs</code> 정형 배열과 <code>captures</code>를 포함한 Spoke v1 백업</p>
+              <p class="card-sub"><code>settings</code>와 <code>records</code>(<code>captures</code>, <code>dailyLogs</code>)를 분리한 Spoke v1 백업</p>
             </div>
           </div>
           <div class="backup-row">
@@ -299,7 +289,7 @@
         <div class="setting-group">
           <label class="setting-label" for="setting-expires-at">Spoke 만료 예정일 (<code>expiresAt</code>, 선택)</label>
           <input id="setting-expires-at" class="field-input" type="date">
-          <span class="setting-help">단기 실험용 만료일 설정 시 상단에 안내 배너를 표시합니다.</span>
+          <span class="setting-help">단기 프로젝트용 만료일 설정 시 상단에 안내 배너를 표시합니다.</span>
         </div>
 
         <div class="setting-group">
