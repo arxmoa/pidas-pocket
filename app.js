@@ -5,9 +5,10 @@
   const APP_CONFIG = {
     appId: 'pidas-pocket',
     storageKey: 'pidas_micro_pidas_pocket_v1',
-    schemaVersion: 1,
+    schemaVersion: 2,
     defaultProjectLink: '',
     defaultExpiresAt: '',
+    maxDailyTargets: 3,
   };
 
   const THEMES = [
@@ -20,15 +21,20 @@
     note: '메모',
     task: '할 일',
     idea: '아이디어',
-    reflection: '회고',
+    reflection: '회고', // legacy read compatibility
   };
 
-  const DEFAULT_ROUTINES = [
-    { id: 'rt_plan', label: '오늘 할 일 확인' },
-    { id: 'rt_focus', label: '집중 작업 1블록' },
-    { id: 'rt_activity', label: '가벼운 운동 · 스트레칭' },
-    { id: 'rt_review', label: '하루 기록 정리' },
-  ];
+  // Frozen 6-category top_leak enum (4-week schema stability)
+  const LEAK_LABELS = {
+    none: '누수 없음',
+    sleep_debt: '수면 · 피로',
+    media_scroll: '영상 · SNS',
+    perfection_delay: '완벽주의 지연',
+    unclear_goal: '목표 불명확',
+    emotion_drain: '감정 소모',
+  };
+
+  const VALID_LEAKS = new Set(Object.keys(LEAK_LABELS));
 
   const ui = {
     themeMeta: document.querySelector('meta[name="theme-color"]'),
@@ -45,11 +51,11 @@
 
     tabBtns: Array.from(document.querySelectorAll('[data-tab]')),
     badgeCapture: document.getElementById('badge-capture'),
-    badgeRoutine: document.getElementById('badge-routine'),
+    badgeDaily: document.getElementById('badge-daily'),
     badgeUnsynced: document.getElementById('badge-unsynced'),
 
     panelCapture: document.getElementById('panel-capture'),
-    panelRoutine: document.getElementById('panel-routine'),
+    panelDaily: document.getElementById('panel-daily'),
     panelReflux: document.getElementById('panel-reflux'),
 
     captureForm: document.getElementById('capture-form'),
@@ -59,17 +65,25 @@
     captureCountLabel: document.getElementById('capture-count-label'),
     captureList: document.getElementById('capture-list'),
 
-    routineProgressText: document.getElementById('routine-progress-text'),
-    routineProgressFill: document.getElementById('routine-progress-fill'),
-    routineList: document.getElementById('routine-list'),
+    dailySyncPill: document.getElementById('daily-sync-pill'),
+    sleepDisplay: document.getElementById('sleep-display'),
+    sleepDecBtn: document.getElementById('sleep-dec-btn'),
+    sleepIncBtn: document.getElementById('sleep-inc-btn'),
+    sleepHoursInput: document.getElementById('sleep-hours-input'),
+    sleepPresetBtns: Array.from(document.querySelectorAll('[data-sleep-preset]')),
+    morningEnergyBtns: Array.from(document.querySelectorAll('[data-morning-energy]')),
 
-    workoutForm: document.getElementById('workout-form'),
-    workoutName: document.getElementById('workout-name'),
-    workoutMin: document.getElementById('workout-min'),
-    workoutMemo: document.getElementById('workout-memo'),
-    intensityChips: Array.from(document.querySelectorAll('[data-intensity]')),
-    workoutCountLabel: document.getElementById('workout-count-label'),
-    workoutList: document.getElementById('workout-list'),
+    targetProgressText: document.getElementById('target-progress-text'),
+    targetForm: document.getElementById('target-form'),
+    targetInput: document.getElementById('target-input'),
+    targetAddBtn: document.getElementById('target-add-btn'),
+    targetList: document.getElementById('target-list'),
+    outputRatingBtns: Array.from(document.querySelectorAll('[data-output-rating]')),
+
+    bodyFloorBtn: document.getElementById('body-floor-btn'),
+    bodyFloorSub: document.getElementById('body-floor-sub'),
+    leakChips: Array.from(document.querySelectorAll('[data-top-leak]')),
+    leakNoteInput: document.getElementById('leak-note-input'),
 
     scopeBtns: Array.from(document.querySelectorAll('[data-export-scope]')),
     exportFilename: document.getElementById('export-filename'),
@@ -86,9 +100,6 @@
     settingProjectLink: document.getElementById('setting-project-link'),
     settingExpiresAt: document.getElementById('setting-expires-at'),
     themeChips: Array.from(document.querySelectorAll('[data-theme-choice]')),
-    newRoutineInput: document.getElementById('new-routine-input'),
-    addRoutineBtn: document.getElementById('add-routine-btn'),
-    settingsRoutineList: document.getElementById('settings-routine-list'),
     resetNamespaceBtn: document.getElementById('reset-namespace-btn'),
 
     toast: document.getElementById('app-toast'),
@@ -136,6 +147,93 @@
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   }
 
+  function createEmptyDailyLog(dateStr) {
+    return {
+      date: dateStr,
+      sleep_hours: null,
+      morning_energy: null,
+      targets: [],
+      done_count: 0,
+      target_count: 0,
+      output_rating: null,
+      body_floor: false,
+      top_leak: '',
+      leak_note: '',
+      updatedAt: null,
+      syncedAt: null,
+    };
+  }
+
+  function clampHalfHour(raw) {
+    if (raw === '' || raw === null || raw === undefined) return null;
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < 0 || num > 16) return null;
+    return Math.round(num * 2) / 2;
+  }
+
+  function clampRating(raw) {
+    const num = Number(raw);
+    if (!Number.isInteger(num) || num < 1 || num > 5) return null;
+    return num;
+  }
+
+  function normalizeDailyLog(dateStr, raw) {
+    const base = createEmptyDailyLog(dateStr);
+    if (!raw || typeof raw !== 'object') return base;
+
+    const rawTargets = Array.isArray(raw.targets) ? raw.targets : [];
+    const targets = rawTargets
+      .slice(0, APP_CONFIG.maxDailyTargets)
+      .map((t) => {
+        if (typeof t === 'string') {
+          const text = t.trim().slice(0, 120);
+          return text ? { id: createId('tg'), text, done: false } : null;
+        }
+        if (t && typeof t === 'object') {
+          const text = String(t.text || '').trim().slice(0, 120);
+          if (!text) return null;
+          return {
+            id: typeof t.id === 'string' && t.id.trim() ? t.id.trim() : createId('tg'),
+            text,
+            done: Boolean(t.done),
+          };
+        }
+        return null;
+      })
+      .filter(Boolean);
+
+    const leak = typeof raw.top_leak === 'string' && VALID_LEAKS.has(raw.top_leak) ? raw.top_leak : '';
+    const doneCount = targets.filter((t) => t.done).length;
+
+    return {
+      date: dateStr,
+      sleep_hours: clampHalfHour(raw.sleep_hours),
+      morning_energy: clampRating(raw.morning_energy),
+      targets,
+      done_count: doneCount,
+      target_count: targets.length,
+      output_rating: clampRating(raw.output_rating),
+      body_floor: Boolean(raw.body_floor),
+      top_leak: leak,
+      leak_note: typeof raw.leak_note === 'string' ? raw.leak_note.trim().slice(0, 200) : '',
+      updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : null,
+      syncedAt: typeof raw.syncedAt === 'string' && raw.syncedAt ? raw.syncedAt : null,
+    };
+  }
+
+  function isDailyLogPopulated(log) {
+    if (!log) return false;
+    return (
+      log.sleep_hours !== null ||
+      log.morning_energy !== null ||
+      log.targets.length > 0 ||
+      log.output_rating !== null ||
+      log.body_floor === true ||
+      Boolean(log.top_leak) ||
+      Boolean(log.leak_note)
+    );
+  }
+
   function createDefaultStore() {
     return {
       schemaVersion: APP_CONFIG.schemaVersion,
@@ -143,12 +241,10 @@
         theme: 'cream',
         projectLink: APP_CONFIG.defaultProjectLink,
         expiresAt: APP_CONFIG.defaultExpiresAt,
-        routineItems: DEFAULT_ROUTINES.map((r) => ({ ...r })),
       },
       records: {
+        dailyLogs: {}, // { 'YYYY-MM-DD': DailyLog }
         captures: [],
-        routineLogs: {}, // { 'YYYY-MM-DD': { [routineId]: true } }
-        workouts: [],
       },
     };
   }
@@ -163,9 +259,16 @@
       const r = parsed.records && typeof parsed.records === 'object' ? parsed.records : {};
 
       const validTheme = THEMES.some((t) => t.id === s.theme) ? s.theme : 'cream';
-      const routineItems = Array.isArray(s.routineItems) && s.routineItems.length > 0
-        ? s.routineItems.filter((it) => it && typeof it.id === 'string' && typeof it.label === 'string')
-        : base.settings.routineItems;
+      const dailyLogs = {};
+
+      if (r.dailyLogs && typeof r.dailyLogs === 'object') {
+        for (const [dateKey, val] of Object.entries(r.dailyLogs)) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+            const norm = normalizeDailyLog(dateKey, val);
+            if (isDailyLogPopulated(norm)) dailyLogs[dateKey] = norm;
+          }
+        }
+      }
 
       return {
         schemaVersion: APP_CONFIG.schemaVersion,
@@ -173,12 +276,10 @@
           theme: validTheme,
           projectLink: typeof s.projectLink === 'string' ? s.projectLink.trim() : '',
           expiresAt: typeof s.expiresAt === 'string' ? s.expiresAt.trim() : '',
-          routineItems,
         },
         records: {
+          dailyLogs,
           captures: Array.isArray(r.captures) ? r.captures : [],
-          routineLogs: r.routineLogs && typeof r.routineLogs === 'object' ? r.routineLogs : {},
-          workouts: Array.isArray(r.workouts) ? r.workouts : [],
         },
       };
     } catch {
@@ -190,7 +291,6 @@
   let activeTab = 'capture';
   let activeDate = getKstDateString();
   let selectedCaptureType = 'note';
-  let selectedIntensity = '보통';
   let exportScope = 'date'; // 'date' | 'unsynced'
   let resetArmed = false;
   let resetArmTimer = null;
@@ -365,6 +465,33 @@
     return Array.from(new Set(tokens)).slice(0, 8);
   }
 
+  function getDailyLog(dateStr) {
+    return store.records.dailyLogs[dateStr] || createEmptyDailyLog(dateStr);
+  }
+
+  function mutateDailyLog(dateStr, mutator) {
+    const log = store.records.dailyLogs[dateStr]
+      ? store.records.dailyLogs[dateStr]
+      : createEmptyDailyLog(dateStr);
+
+    mutator(log);
+    log.done_count = log.targets.filter((t) => t.done).length;
+    log.target_count = log.targets.length;
+
+    if (isDailyLogPopulated(log)) {
+      log.updatedAt = new Date().toISOString();
+      log.syncedAt = null;
+      store.records.dailyLogs[dateStr] = log;
+    } else {
+      delete store.records.dailyLogs[dateStr];
+    }
+
+    saveStore();
+    renderBadges();
+    renderDailyLog();
+    if (activeTab === 'reflux') renderRefluxPanel();
+  }
+
   function applyTheme(themeId) {
     const found = THEMES.find((t) => t.id === themeId) || THEMES[0];
     store.settings.theme = found.id;
@@ -398,14 +525,12 @@
     return store.records.captures.filter((c) => c.date === dateStr);
   }
 
-  function getWorkoutsForDate(dateStr) {
-    return store.records.workouts.filter((w) => w.date === dateStr);
-  }
-
   function countUnsyncedTotal() {
     const unsyncedCaptures = store.records.captures.filter((c) => !c.syncedAt).length;
-    const unsyncedWorkouts = store.records.workouts.filter((w) => !w.syncedAt).length;
-    return unsyncedCaptures + unsyncedWorkouts;
+    const unsyncedDaily = Object.values(store.records.dailyLogs).filter(
+      (log) => isDailyLogPopulated(log) && !log.syncedAt
+    ).length;
+    return unsyncedCaptures + unsyncedDaily;
   }
 
   function renderDateHeader() {
@@ -426,10 +551,14 @@
     const dayCaptures = getCapturesForDate(activeDate);
     ui.badgeCapture.textContent = String(dayCaptures.length);
 
-    const routines = store.settings.routineItems;
-    const dayLog = store.records.routineLogs[activeDate] || {};
-    const doneCount = routines.filter((r) => Boolean(dayLog[r.id])).length;
-    ui.badgeRoutine.textContent = `${doneCount}/${routines.length}`;
+    const log = getDailyLog(activeDate);
+    if (log.target_count > 0) {
+      ui.badgeDaily.textContent = `${log.done_count}/${log.target_count}`;
+    } else if (isDailyLogPopulated(log)) {
+      ui.badgeDaily.textContent = '기록됨';
+    } else {
+      ui.badgeDaily.textContent = '미기록';
+    }
 
     const unsynced = countUnsyncedTotal();
     ui.badgeUnsynced.hidden = unsynced === 0;
@@ -479,73 +608,130 @@
       .join('');
   }
 
-  function renderRoutineAndWorkouts() {
-    const routines = store.settings.routineItems;
-    const dayLog = store.records.routineLogs[activeDate] || {};
-    const doneCount = routines.filter((r) => Boolean(dayLog[r.id])).length;
-    const pct = routines.length > 0 ? Math.round((doneCount / routines.length) * 100) : 0;
+  function renderDailyLog() {
+    const log = getDailyLog(activeDate);
+    const populated = isDailyLogPopulated(log);
 
-    ui.routineProgressText.textContent = `${pct}% (${doneCount}/${routines.length})`;
-    ui.routineProgressFill.style.width = `${pct}%`;
-
-    if (routines.length === 0) {
-      ui.routineList.innerHTML = '<div class="empty-state">설정에서 데일리 루틴 항목을 추가해 주세요.</div>';
+    // Sync status pill
+    ui.dailySyncPill.classList.remove('is-synced', 'is-pending');
+    if (!populated) {
+      ui.dailySyncPill.textContent = '미기록';
+    } else if (log.syncedAt) {
+      ui.dailySyncPill.textContent = '환류됨';
+      ui.dailySyncPill.classList.add('is-synced');
     } else {
-      ui.routineList.innerHTML = routines
-        .map((r) => {
-          const checked = Boolean(dayLog[r.id]);
-          return `
-            <label class="routine-item${checked ? ' is-checked' : ''}">
-              <input type="checkbox" data-toggle-routine="${escapeHtml(r.id)}" ${checked ? 'checked' : ''}>
-              <span>${escapeHtml(r.label)}</span>
-            </label>
-          `;
-        })
+      ui.dailySyncPill.textContent = '미전송';
+      ui.dailySyncPill.classList.add('is-pending');
+    }
+
+    // Sleep & morning energy
+    ui.sleepDisplay.textContent = log.sleep_hours !== null ? `${log.sleep_hours}h` : '-';
+    const activeEl = document.activeElement;
+    if (activeEl !== ui.sleepHoursInput) {
+      ui.sleepHoursInput.value = log.sleep_hours !== null ? String(log.sleep_hours) : '';
+    }
+    ui.sleepPresetBtns.forEach((btn) => {
+      const val = Number(btn.dataset.sleepPreset);
+      btn.classList.toggle('is-active', log.sleep_hours !== null && log.sleep_hours === val);
+    });
+    ui.morningEnergyBtns.forEach((btn) => {
+      const val = Number(btn.dataset.morningEnergy);
+      btn.classList.toggle('is-active', log.morning_energy === val);
+    });
+
+    // Core targets (1..3)
+    const pct = log.target_count > 0 ? Math.round((log.done_count / log.target_count) * 100) : 0;
+    ui.targetProgressText.textContent = log.target_count > 0
+      ? `${log.done_count}/${log.target_count} (${pct}%)`
+      : '0/3';
+
+    const atLimit = log.targets.length >= APP_CONFIG.maxDailyTargets;
+    ui.targetInput.disabled = atLimit;
+    ui.targetAddBtn.disabled = atLimit;
+    ui.targetInput.placeholder = atLimit
+      ? '최대 3개 등록됨 — 끝낼 수 있는 단위만 유지하세요'
+      : '예: 자료구조 3장 요약 완료 (최대 3개)';
+
+    if (log.targets.length === 0) {
+      ui.targetList.innerHTML = '<div class="empty-state">아침 30초: 오늘 실제로 끝낼 핵심 목표 1~3개를 적어두세요.</div>';
+    } else {
+      ui.targetList.innerHTML = log.targets
+        .map((t) => `
+          <div class="target-item${t.done ? ' is-done' : ''}">
+            <input type="checkbox" data-toggle-target="${escapeHtml(t.id)}" ${t.done ? 'checked' : ''} aria-label="목표 완료 체크">
+            <span class="target-text">${escapeHtml(t.text)}</span>
+            <button type="button" class="del-btn" data-del-target="${escapeHtml(t.id)}">삭제</button>
+          </div>
+        `)
         .join('');
     }
 
-    const workouts = getWorkoutsForDate(activeDate);
-    ui.workoutCountLabel.textContent = `${workouts.length}건`;
+    // Output rating
+    ui.outputRatingBtns.forEach((btn) => {
+      const val = Number(btn.dataset.outputRating);
+      btn.classList.toggle('is-active', log.output_rating === val);
+    });
 
-    if (workouts.length === 0) {
-      ui.workoutList.innerHTML = '<div class="empty-state">이 날짜에 기록된 운동 세션이 없습니다.</div>';
-      return;
+    // Body floor
+    ui.bodyFloorBtn.classList.toggle('is-on', log.body_floor);
+    ui.bodyFloorBtn.setAttribute('aria-pressed', String(log.body_floor));
+    const indicator = ui.bodyFloorBtn.querySelector('.floor-indicator');
+    if (indicator) indicator.textContent = log.body_floor ? 'O' : 'X';
+    ui.bodyFloorSub.textContent = log.body_floor
+      ? '달성 (O) — 오늘 신체 바닥선을 지켰습니다'
+      : '미달성 (X) — 운동·외출 중 1개 이상 완료 시 탭';
+
+    // Top leak 6-enum & 1-line note
+    ui.leakChips.forEach((chip) => {
+      chip.classList.toggle('is-active', log.top_leak === chip.dataset.topLeak);
+    });
+    if (activeEl !== ui.leakNoteInput) {
+      ui.leakNoteInput.value = log.leak_note || '';
     }
-
-    ui.workoutList.innerHTML = workouts
-      .map((w) => {
-        const syncBadge = w.syncedAt
-          ? '<span class="pill is-synced">환류됨</span>'
-          : '<span class="pill is-pending">미전송</span>';
-        return `
-          <article class="entry-item">
-            <div class="entry-top">
-              <div class="entry-badges">
-                <span class="pill">${escapeHtml(w.intensity || '보통')}</span>
-                <span class="pill">${Number(w.minutes) || 0}분</span>
-                ${syncBadge}
-                <span class="entry-time">${escapeHtml(w.time || '')}</span>
-              </div>
-              <button type="button" class="del-btn" data-del-workout="${escapeHtml(w.id)}">삭제</button>
-            </div>
-            <div class="entry-body"><strong>${escapeHtml(w.name)}</strong>${w.memo ? `\n${escapeHtml(w.memo)}` : ''}</div>
-          </article>
-        `;
-      })
-      .join('');
   }
 
   // Pure Markdown Generator (STRICTLY NO YAML FRONTMATTER to prevent DUPLICATE_ITEM_ID in <DataRoot>/Inbox/)
   function buildPureMarkdownForDate(dateStr, onlyUnsynced = false) {
+    const log = store.records.dailyLogs[dateStr] || null;
+    const includeDaily = log && isDailyLogPopulated(log) && (!onlyUnsynced || !log.syncedAt);
     const captures = store.records.captures.filter((c) => c.date === dateStr && (!onlyUnsynced || !c.syncedAt));
-    const workouts = store.records.workouts.filter((w) => w.date === dateStr && (!onlyUnsynced || !w.syncedAt));
-    const routines = store.settings.routineItems;
-    const dayLog = store.records.routineLogs[dateStr] || {};
-    const checkedAny = routines.some((r) => Boolean(dayLog[r.id]));
 
     const lines = [];
     lines.push(`# P-IDAS Pocket — ${dateStr}`);
     lines.push('');
+
+    if (includeDaily) {
+      lines.push('## 데일리 로그');
+      const sleepStr = log.sleep_hours !== null ? `${log.sleep_hours}h` : '-';
+      const energyStr = log.morning_energy !== null ? `${log.morning_energy}/5` : '-';
+      const floorStr = log.body_floor ? 'O' : 'X';
+      lines.push(`- 수면/기상: ${sleepStr} | 컨디션 ${energyStr} | 바닥선(운동·외출): ${floorStr}`);
+
+      if (log.targets.length > 0) {
+        const targetSummary = log.targets
+          .map((t) => `[${t.done ? 'x' : ' '}] ${t.text}`)
+          .join(' / ');
+        lines.push(`- 핵심 목표(${log.targets.length}): ${targetSummary}`);
+      } else {
+        lines.push('- 핵심 목표(0): -');
+      }
+
+      const pct = log.target_count > 0 ? Math.round((log.done_count / log.target_count) * 100) : 0;
+      const donePart = log.target_count > 0 ? `${log.done_count}/${log.target_count} (${pct}%)` : '0/0';
+      const ratingPart = log.output_rating !== null ? `${log.output_rating}/5` : '-';
+      lines.push(`- 완료/만족: ${donePart} | 산출 만족도 ${ratingPart}`);
+
+      if (log.top_leak) {
+        const leakLabel = LEAK_LABELS[log.top_leak] || log.top_leak;
+        const notePart = log.leak_note ? ` — ${log.leak_note}` : '';
+        lines.push(`- 최대 누수: \`${log.top_leak}\` (${leakLabel})${notePart}`);
+      } else if (log.leak_note) {
+        lines.push(`- 최대 누수: - — ${log.leak_note}`);
+      } else {
+        lines.push('- 최대 누수: -');
+      }
+      lines.push('');
+    }
 
     if (captures.length > 0) {
       lines.push('## 빠른 캡처');
@@ -564,25 +750,7 @@
       lines.push('');
     }
 
-    if (!onlyUnsynced && (checkedAny || routines.length > 0)) {
-      const doneCnt = routines.filter((r) => Boolean(dayLog[r.id])).length;
-      lines.push(`## 데일리 루틴 (${doneCnt}/${routines.length})`);
-      for (const r of routines) {
-        lines.push(`- [${dayLog[r.id] ? 'x' : ' '}] ${r.label}`);
-      }
-      lines.push('');
-    }
-
-    if (workouts.length > 0) {
-      lines.push('## 운동 세션');
-      for (const w of workouts) {
-        const memoPart = w.memo ? ` — ${w.memo}` : '';
-        lines.push(`- (${w.time || '--:--'}) **${w.name}** · ${w.minutes}분 · 강도 ${w.intensity}${memoPart}`);
-      }
-      lines.push('');
-    }
-
-    if (captures.length === 0 && workouts.length === 0 && (onlyUnsynced || !checkedAny)) {
+    if (!includeDaily && captures.length === 0) {
       lines.push('_기록된 항목이 없습니다._');
       lines.push('');
     }
@@ -600,10 +768,14 @@
       return { filename, body, targetDates: [activeDate] };
     }
 
-    // Unsynced across all dates
+    // Unsynced across all dates (both dailyLogs and captures)
     const dateSet = new Set();
-    store.records.captures.forEach((c) => { if (!c.syncedAt) dateSet.add(c.date); });
-    store.records.workouts.forEach((w) => { if (!w.syncedAt) dateSet.add(w.date); });
+    for (const [d, log] of Object.entries(store.records.dailyLogs)) {
+      if (isDailyLogPopulated(log) && !log.syncedAt) dateSet.add(d);
+    }
+    store.records.captures.forEach((c) => {
+      if (!c.syncedAt) dateSet.add(c.date);
+    });
     const dates = Array.from(dateSet).sort();
     const today = getKstDateString();
     const filename = `${today}_${APP_CONFIG.appId}.md`;
@@ -630,28 +802,12 @@
     ui.markdownPreview.textContent = payload.body;
   }
 
-  function renderSettingsRoutineList() {
-    const items = store.settings.routineItems;
-    if (items.length === 0) {
-      ui.settingsRoutineList.innerHTML = '<div class="empty-state">등록된 루틴 항목이 없습니다.</div>';
-      return;
-    }
-    ui.settingsRoutineList.innerHTML = items
-      .map((r) => `
-        <div class="settings-routine-row">
-          <span>${escapeHtml(r.label)}</span>
-          <button type="button" class="del-btn" data-remove-routine="${escapeHtml(r.id)}">제거</button>
-        </div>
-      `)
-      .join('');
-  }
-
   function renderAll() {
     renderExpiryBanner();
     renderDateHeader();
     renderBadges();
     renderCaptureList();
-    renderRoutineAndWorkouts();
+    renderDailyLog();
     renderRefluxPanel();
   }
 
@@ -663,7 +819,7 @@
       btn.setAttribute('aria-selected', String(active));
     });
     ui.panelCapture.hidden = nextTab !== 'capture';
-    ui.panelRoutine.hidden = nextTab !== 'routine';
+    ui.panelDaily.hidden = nextTab !== 'daily';
     ui.panelReflux.hidden = nextTab !== 'reflux';
     if (nextTab === 'reflux') renderRefluxPanel();
   }
@@ -701,7 +857,6 @@
       if (err && err.name === 'AbortError') return;
     }
 
-    // Fallback to direct download
     triggerDownload(filename, body, 'text/markdown;charset=utf-8');
     showToast(`공유 미지원 환경 — ${filename}을 다운로드했습니다.`);
   }
@@ -731,15 +886,15 @@
     const nowIso = new Date().toISOString();
     let marked = 0;
 
-    for (const c of store.records.captures) {
-      if (!c.syncedAt && (exportScope === 'unsynced' || c.date === activeDate)) {
-        c.syncedAt = nowIso;
+    for (const [dateKey, log] of Object.entries(store.records.dailyLogs)) {
+      if (isDailyLogPopulated(log) && !log.syncedAt && (exportScope === 'unsynced' || dateKey === activeDate)) {
+        log.syncedAt = nowIso;
         marked += 1;
       }
     }
-    for (const w of store.records.workouts) {
-      if (!w.syncedAt && (exportScope === 'unsynced' || w.date === activeDate)) {
-        w.syncedAt = nowIso;
+    for (const c of store.records.captures) {
+      if (!c.syncedAt && (exportScope === 'unsynced' || c.date === activeDate)) {
+        c.syncedAt = nowIso;
         marked += 1;
       }
     }
@@ -753,6 +908,29 @@
     showToast(`${marked}건의 기록을 전송 완료로 표시했습니다.`);
   }
 
+  // Flat analytical array for Python/pandas directly inside Spoke JSON backup
+  function buildFlatDailyLogsArray() {
+    return Object.keys(store.records.dailyLogs)
+      .sort()
+      .map((dateKey) => {
+        const log = store.records.dailyLogs[dateKey];
+        return {
+          date: dateKey,
+          sleep_hours: log.sleep_hours,
+          morning_energy: log.morning_energy,
+          targets: log.targets.map((t) => t.text),
+          target_count: log.target_count,
+          done_count: log.done_count,
+          completion_rate: log.target_count > 0 ? Number((log.done_count / log.target_count).toFixed(3)) : null,
+          output_rating: log.output_rating,
+          body_floor: log.body_floor ? 1 : 0,
+          top_leak: log.top_leak || null,
+          leak_note: log.leak_note || '',
+          syncedAt: log.syncedAt,
+        };
+      });
+  }
+
   function exportJsonBackup() {
     const today = getKstDateString();
     const envelope = {
@@ -760,7 +938,11 @@
       schemaVersion: APP_CONFIG.schemaVersion,
       exportedAt: new Date().toISOString(),
       settings: store.settings,
-      records: store.records,
+      records: {
+        daily_logs: buildFlatDailyLogsArray(),
+        dailyLogs: store.records.dailyLogs,
+        captures: store.records.captures,
+      },
     };
     const filename = `${today}_${APP_CONFIG.appId}_backup.json`;
     triggerDownload(filename, JSON.stringify(envelope, null, 2), 'application/json;charset=utf-8');
@@ -782,15 +964,28 @@
           next.settings.theme = THEMES.some((t) => t.id === parsed.settings.theme) ? parsed.settings.theme : 'cream';
           next.settings.projectLink = typeof parsed.settings.projectLink === 'string' ? parsed.settings.projectLink.trim() : '';
           next.settings.expiresAt = typeof parsed.settings.expiresAt === 'string' ? parsed.settings.expiresAt.trim() : '';
-          if (Array.isArray(parsed.settings.routineItems) && parsed.settings.routineItems.length > 0) {
-            next.settings.routineItems = parsed.settings.routineItems;
+        }
+
+        const r = parsed.records;
+        if (r && typeof r === 'object') {
+          if (r.dailyLogs && typeof r.dailyLogs === 'object') {
+            for (const [dateKey, val] of Object.entries(r.dailyLogs)) {
+              if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+                const norm = normalizeDailyLog(dateKey, val);
+                if (isDailyLogPopulated(norm)) next.records.dailyLogs[dateKey] = norm;
+              }
+            }
+          } else if (Array.isArray(r.daily_logs)) {
+            for (const row of r.daily_logs) {
+              if (row && typeof row.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.date)) {
+                const norm = normalizeDailyLog(row.date, row);
+                if (isDailyLogPopulated(norm)) next.records.dailyLogs[row.date] = norm;
+              }
+            }
           }
+          next.records.captures = Array.isArray(r.captures) ? r.captures : [];
         }
-        if (parsed.records && typeof parsed.records === 'object') {
-          next.records.captures = Array.isArray(parsed.records.captures) ? parsed.records.captures : [];
-          next.records.routineLogs = parsed.records.routineLogs && typeof parsed.records.routineLogs === 'object' ? parsed.records.routineLogs : {};
-          next.records.workouts = Array.isArray(parsed.records.workouts) ? parsed.records.workouts : [];
-        }
+
         store = next;
         saveStore();
         applyTheme(store.settings.theme);
@@ -809,7 +1004,6 @@
     ui.resetNamespaceBtn.textContent = '이 앱 데이터 초기화';
     ui.settingProjectLink.value = store.settings.projectLink || '';
     ui.settingExpiresAt.value = store.settings.expiresAt || '';
-    renderSettingsRoutineList();
     ui.settingsOverlay.hidden = false;
   }
 
@@ -861,6 +1055,7 @@
     btn.addEventListener('click', () => setTab(btn.dataset.tab));
   });
 
+  // Tab 1: Capture events
   ui.typeChips.forEach((chip) => {
     chip.addEventListener('click', () => {
       selectedCaptureType = chip.dataset.captureType || 'note';
@@ -916,67 +1111,116 @@
       const item = store.records.captures.find((c) => c.id === id);
       if (item) {
         item.done = Boolean(check.checked);
+        item.syncedAt = null;
         saveStore();
         renderAll();
       }
     }
   });
 
-  ui.routineList.addEventListener('change', (e) => {
-    const input = e.target.closest('[data-toggle-routine]');
-    if (!input) return;
-    const rid = input.dataset.toggleRoutine;
-    if (!store.records.routineLogs[activeDate]) {
-      store.records.routineLogs[activeDate] = {};
-    }
-    store.records.routineLogs[activeDate][rid] = Boolean(input.checked);
-    saveStore();
-    renderAll();
-  });
+  // Tab 2: Daily Log events
+  function adjustSleep(delta) {
+    mutateDailyLog(activeDate, (log) => {
+      const base = log.sleep_hours !== null ? log.sleep_hours : 7;
+      log.sleep_hours = clampHalfHour(Math.max(0, Math.min(16, base + delta)));
+    });
+  }
 
-  ui.intensityChips.forEach((chip) => {
-    chip.addEventListener('click', () => {
-      selectedIntensity = chip.dataset.intensity || '보통';
-      ui.intensityChips.forEach((c) => c.classList.toggle('is-active', c === chip));
+  ui.sleepDecBtn.addEventListener('click', () => adjustSleep(-0.5));
+  ui.sleepIncBtn.addEventListener('click', () => adjustSleep(0.5));
+
+  ui.sleepHoursInput.addEventListener('change', () => {
+    const raw = ui.sleepHoursInput.value.trim();
+    mutateDailyLog(activeDate, (log) => {
+      log.sleep_hours = raw === '' ? null : clampHalfHour(raw);
     });
   });
 
-  ui.workoutForm.addEventListener('submit', (e) => {
+  ui.sleepPresetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = clampHalfHour(btn.dataset.sleepPreset);
+      mutateDailyLog(activeDate, (log) => {
+        log.sleep_hours = log.sleep_hours === val ? null : val;
+      });
+    });
+  });
+
+  ui.morningEnergyBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = clampRating(btn.dataset.morningEnergy);
+      mutateDailyLog(activeDate, (log) => {
+        log.morning_energy = log.morning_energy === val ? null : val;
+      });
+    });
+  });
+
+  ui.targetForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    const name = ui.workoutName.value.trim();
-    const minutes = Math.max(1, Math.min(360, Number(ui.workoutMin.value) || 30));
-    const memo = ui.workoutMemo.value.trim();
-    if (!name) {
-      showToast('운동 종목을 입력해 주세요.');
+    const text = ui.targetInput.value.trim();
+    if (!text) return;
+    const current = getDailyLog(activeDate);
+    if (current.targets.length >= APP_CONFIG.maxDailyTargets) {
+      showToast('핵심 목표는 하루 최대 3개까지만 등록할 수 있습니다.');
       return;
     }
-    store.records.workouts.unshift({
-      id: createId('wk'),
-      date: activeDate,
-      time: getKstTimeString(),
-      name,
-      minutes,
-      intensity: selectedIntensity,
-      memo,
-      syncedAt: null,
-      createdAt: new Date().toISOString(),
+    mutateDailyLog(activeDate, (log) => {
+      log.targets.push({ id: createId('tg'), text: text.slice(0, 120), done: false });
     });
-    saveStore();
-    ui.workoutName.value = '';
-    ui.workoutMemo.value = '';
-    renderAll();
-    showToast('운동 세션을 기록했습니다.');
+    ui.targetInput.value = '';
   });
 
-  ui.workoutList.addEventListener('click', (e) => {
-    const delBtn = e.target.closest('[data-del-workout]');
-    if (!delBtn) return;
-    const id = delBtn.dataset.delWorkout;
-    store.records.workouts = store.records.workouts.filter((w) => w.id !== id);
-    saveStore();
-    renderAll();
+  ui.targetList.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-del-target]');
+    if (delBtn) {
+      const id = delBtn.dataset.delTarget;
+      mutateDailyLog(activeDate, (log) => {
+        log.targets = log.targets.filter((t) => t.id !== id);
+      });
+      return;
+    }
+    const check = e.target.closest('[data-toggle-target]');
+    if (check) {
+      const id = check.dataset.toggleTarget;
+      mutateDailyLog(activeDate, (log) => {
+        const target = log.targets.find((t) => t.id === id);
+        if (target) target.done = Boolean(check.checked);
+      });
+    }
   });
 
+  ui.outputRatingBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = clampRating(btn.dataset.outputRating);
+      mutateDailyLog(activeDate, (log) => {
+        log.output_rating = log.output_rating === val ? null : val;
+      });
+    });
+  });
+
+  ui.bodyFloorBtn.addEventListener('click', () => {
+    mutateDailyLog(activeDate, (log) => {
+      log.body_floor = !log.body_floor;
+    });
+  });
+
+  ui.leakChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const val = chip.dataset.topLeak;
+      if (!VALID_LEAKS.has(val)) return;
+      mutateDailyLog(activeDate, (log) => {
+        log.top_leak = log.top_leak === val ? '' : val;
+      });
+    });
+  });
+
+  ui.leakNoteInput.addEventListener('input', () => {
+    const val = ui.leakNoteInput.value.slice(0, 200);
+    mutateDailyLog(activeDate, (log) => {
+      log.leak_note = val.trim();
+    });
+  });
+
+  // Tab 3: Reflux & Backup events
   ui.scopeBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       exportScope = btn.dataset.exportScope || 'date';
@@ -1002,26 +1246,6 @@
 
   ui.themeChips.forEach((chip) => {
     chip.addEventListener('click', () => applyTheme(chip.dataset.themeChoice));
-  });
-
-  ui.addRoutineBtn.addEventListener('click', () => {
-    const label = ui.newRoutineInput.value.trim();
-    if (!label) return;
-    store.settings.routineItems.push({ id: createId('rt'), label });
-    ui.newRoutineInput.value = '';
-    saveStore();
-    renderSettingsRoutineList();
-    renderAll();
-  });
-
-  ui.settingsRoutineList.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-remove-routine]');
-    if (!btn) return;
-    const id = btn.dataset.removeRoutine;
-    store.settings.routineItems = store.settings.routineItems.filter((r) => r.id !== id);
-    saveStore();
-    renderSettingsRoutineList();
-    renderAll();
   });
 
   // Namespace-isolated reset: removes ONLY APP_CONFIG.storageKey
