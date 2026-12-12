@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="cream">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#faf7f2">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="P-IDAS Pocket">
+  <title>P-IDAS Pocket</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-eyebrow">P-IDAS SPOKE</span>
+        <h1 class="brand-title">P-IDAS <span>Pocket</span></h1>
+      </div>
+      <div class="top-actions">
+        <button id="theme-btn" class="icon-btn" type="button" aria-label="테마 전환">크림</button>
+        <button id="settings-btn" class="icon-btn" type="button" aria-label="설정 열기">설정</button>
+      </div>
+    </header>
+
+    <!-- Optional Spoke Lifecycle Expiry Banner -->
+    <div id="expiry-banner" class="expiry-banner" hidden role="status"></div>
+
+    <!-- Date Selector Bar -->
+    <div class="date-bar">
+      <button id="date-prev-btn" class="date-nav-btn" type="button" aria-label="이전 날짜">◀</button>
+      <div class="date-center">
+        <input id="date-picker" class="date-input" type="date" aria-label="기록 날짜 선택">
+        <span id="date-meta" class="date-meta">KST 오늘</span>
+      </div>
+      <button id="date-today-btn" class="date-today-btn" type="button">오늘</button>
+      <button id="date-next-btn" class="date-nav-btn" type="button" aria-label="다음 날짜">▶</button>
+    </div>
+
+    <!-- 3-Tab Navigation -->
+    <nav class="tab-bar" role="tablist" aria-label="주요 기능 탭">
+      <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="capture">
+        캡처 <span id="badge-capture" class="tab-badge">0</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="routine">
+        루틴 · 운동 <span id="badge-routine" class="tab-badge">0/0</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="reflux">
+        Inbox 환류 <span id="badge-unsynced" class="tab-badge is-accent" hidden>0</span>
+      </button>
+    </nav>
+
+    <main class="main-stage">
+      <!-- TAB 1: QUICK CAPTURE -->
+      <section id="panel-capture" class="panel" role="tabpanel">
+        <form id="capture-form" class="card capture-card">
+          <div class="chip-row" role="group" aria-label="캡처 유형">
+            <button type="button" class="type-chip is-active" data-capture-type="note">메모</button>
+            <button type="button" class="type-chip" data-capture-type="task">할 일</button>
+            <button type="button" class="type-chip" data-capture-type="idea">아이디어</button>
+            <button type="button" class="type-chip" data-capture-type="reflection">회고</button>
+          </div>
+          <textarea
+            id="capture-text"
+            class="capture-textarea"
+            rows="3"
+            placeholder="이동 중 생각, 할 일, 짧은 메모를 3초 만에 적어두세요... (Ctrl+Enter 저장)"
+            maxlength="2000"
+          ></textarea>
+          <div class="capture-footer">
+            <input
+              id="capture-tags"
+              class="tag-input"
+              type="text"
+              placeholder="태그 (예: pidas, inbox)"
+              autocomplete="off"
+            >
+            <button type="submit" class="primary-btn">기록 추가</button>
+          </div>
+        </form>
+
+        <div class="section-head">
+          <h2 class="section-title">선택 날짜 캡처</h2>
+          <span id="capture-count-label" class="section-meta">0건</span>
+        </div>
+        <div id="capture-list" class="item-list"></div>
+      </section>
+
+      <!-- TAB 2: ROUTINE & WORKOUT -->
+      <section id="panel-routine" class="panel" role="tabpanel" hidden>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="section-title">데일리 루틴 체크</h2>
+              <p class="card-sub">체크 항목은 우측 상단 <strong>설정</strong>에서 자유롭게 편집할 수 있습니다.</p>
+            </div>
+            <strong id="routine-progress-text" class="progress-text">0%</strong>
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div id="routine-progress-fill" class="progress-fill" style="width: 0%"></div>
+          </div>
+          <div id="routine-list" class="routine-list"></div>
+        </div>
+
+        <form id="workout-form" class="card">
+          <div class="card-head">
+            <h2 class="section-title">운동 세션 기록</h2>
+            <span class="section-meta">저녁 루틴 · 컨디션</span>
+          </div>
+          <div class="workout-grid">
+            <input
+              id="workout-name"
+              class="field-input"
+              type="text"
+              placeholder="종목 (예: 상체 웨이트, 러닝)"
+              maxlength="80"
+              required
+            >
+            <input
+              id="workout-min"
+              class="field-input"
+              type="number"
+              min="1"
+              max="360"
+              placeholder="시간(분)"
+              value="45"
+              required
+            >
+          </div>
+          <div class="workout-row">
+            <div class="chip-row compact" role="group" aria-label="운동 강도">
+              <button type="button" class="intensity-chip" data-intensity="가벼움">가벼움</button>
+              <button type="button" class="intensity-chip is-active" data-intensity="보통">보통</button>
+              <button type="button" class="intensity-chip" data-intensity="강함">강함</button>
+            </div>
+            <button type="submit" class="primary-btn compact">운동 추가</button>
+          </div>
+          <input
+            id="workout-memo"
+            class="field-input"
+            type="text"
+            placeholder="메모 (선택 · 예: 세트 수, 컨디션)"
+            maxlength="240"
+          >
+        </form>
+
+        <div class="section-head">
+          <h2 class="section-title">선택 날짜 운동 로그</h2>
+          <span id="workout-count-label" class="section-meta">0건</span>
+        </div>
+        <div id="workout-list" class="item-list"></div>
+      </section>
+
+      <!-- TAB 3: P-IDAS INBOX REFLUX -->
+      <section id="panel-reflux" class="panel" role="tabpanel" hidden>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="section-title">순수 마크다운 Inbox 환류</h2>
+              <p class="card-sub"><code>&lt;DataRoot&gt;/Inbox/</code> 충돌 방지를 위해 YAML frontmatter 없이 생성합니다.</p>
+            </div>
+          </div>
+
+          <div class="scope-row" role="group" aria-label="환류 범위 선택">
+            <button type="button" class="scope-btn is-active" data-export-scope="date">선택 날짜</button>
+            <button type="button" class="scope-btn" data-export-scope="unsynced">미전송 전체</button>
+          </div>
+
+          <div class="filename-row">
+            <span class="filename-label">파일명</span>
+            <code id="export-filename" class="filename-code">YYYY-MM-DD_pidas-pocket.md</code>
+          </div>
+
+          <pre id="markdown-preview" class="md-preview" aria-label="환류 마크다운 미리보기"></pre>
+
+          <div class="action-grid">
+            <button id="share-md-btn" class="primary-btn" type="button">공유하기 (Share)</button>
+            <button id="download-md-btn" class="secondary-btn" type="button">.md 다운로드</button>
+            <button id="copy-md-btn" class="secondary-btn" type="button">마크다운 복사</button>
+            <button id="mark-synced-btn" class="accent-outline-btn" type="button">전송 완료 표시</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="section-title">구조화 JSON 백업 · 복원</h2>
+              <p class="card-sub"><code>settings</code>와 <code>records</code>를 분리한 스키마 v1 백업 파일</p>
+            </div>
+          </div>
+          <div class="backup-row">
+            <button id="export-json-btn" class="secondary-btn" type="button">JSON 백업 저장</button>
+            <label class="secondary-btn file-btn">
+              JSON 복원
+              <input id="import-json-input" type="file" accept="application/json,.json" hidden>
+            </label>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Settings Overlay -->
+  <div id="settings-overlay" class="overlay" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="brand-eyebrow">SPOKE SETTINGS</span>
+          <h2 class="modal-title">환경설정 · 루틴 관리</h2>
+        </div>
+        <button id="close-settings-btn" class="icon-btn" type="button">닫기</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="setting-group">
+          <label class="setting-label" for="setting-project-link">환류 첫 줄 위키링크 (<code>projectLink</code>)</label>
+          <input id="setting-project-link" class="field-input" type="text" placeholder="예: [[Daily]] 또는 비워두기">
+          <span class="setting-help">설정 시 환류 마크다운 첫 줄에 자동 삽입됩니다.</span>
+        </div>
+
+        <div class="setting-group">
+          <label class="setting-label" for="setting-expires-at">Spoke 만료 예정일 (<code>expiresAt</code>, 선택)</label>
+          <input id="setting-expires-at" class="field-input" type="date">
+          <span class="setting-help">단기 프로젝트용 만료일 설정 시 상단에 안내 배너를 표시합니다.</span>
+        </div>
+
+        <div class="setting-group">
+          <span class="setting-label">화면 테마</span>
+          <div class="theme-picker">
+            <button type="button" class="theme-chip" data-theme-choice="cream">크림 페이퍼</button>
+            <button type="button" class="theme-chip" data-theme-choice="slate">딥 슬레이트</button>
+            <button type="button" class="theme-chip" data-theme-choice="focus">고대비 집중</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <span class="setting-label">데일리 루틴 체크 항목</span>
+          <div class="add-routine-row">
+            <input id="new-routine-input" class="field-input" type="text" placeholder="새 루틴 항목 (예: 영양제, 스트레칭)" maxlength="50">
+            <button id="add-routine-btn" class="secondary-btn compact" type="button">추가</button>
+          </div>
+          <div id="settings-routine-list" class="settings-routine-list"></div>
+        </div>
+
+        <div class="setting-group danger-zone">
+          <span class="setting-label">네임스페이스 안전 초기화</span>
+          <span class="setting-help"><code>pidas_micro_pidas_pocket_v1</code> 키만 삭제하며 같은 도메인의 다른 앱 데이터는 건드리지 않습니다.</span>
+          <button id="reset-namespace-btn" class="danger-btn" type="button">이 앱 데이터 초기화</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Toast -->
+  <div id="app-toast" class="app-toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
