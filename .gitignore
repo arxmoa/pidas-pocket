@@ -1,0 +1,7 @@
+# P-IDAS Spoke Privacy & Local Hygiene
+**/raw/
+.local/
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
