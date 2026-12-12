@@ -24,10 +24,10 @@
   };
 
   const DEFAULT_ROUTINES = [
-    { id: 'rt_workout', label: '저녁 운동' },
-    { id: 'rt_supps', label: '영양제 챙기기' },
-    { id: 'rt_water', label: '수분 보충' },
-    { id: 'rt_review', label: '하루 정리 · Inbox 환류' },
+    { id: 'rt_plan', label: '오늘 할 일 확인' },
+    { id: 'rt_focus', label: '집중 작업 1블록' },
+    { id: 'rt_activity', label: '가벼운 운동 · 스트레칭' },
+    { id: 'rt_review', label: '하루 기록 정리' },
   ];
 
   const ui = {
