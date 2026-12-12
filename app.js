@@ -809,6 +809,35 @@
     if (nextTab === 'reflux') renderRefluxPanel();
   }
 
+  function applyUrlShortcutParams() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      const focusParam = params.get('focus');
+      let handled = false;
+
+      if (tabParam && ['capture', 'daily', 'reflux'].includes(tabParam)) {
+        setTab(tabParam);
+        handled = true;
+      }
+
+      if (focusParam === '1') {
+        handled = true;
+        if (activeTab === 'capture' && ui.captureText) {
+          requestAnimationFrame(() => ui.captureText.focus());
+        } else if (activeTab === 'daily' && ui.dailySleepInput) {
+          requestAnimationFrame(() => ui.dailySleepInput.focus());
+        }
+      }
+
+      if (handled && window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch {
+      // ignore URL/history errors on file://
+    }
+  }
+
   function triggerDownload(filename, content, mimeType) {
     const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
@@ -1223,4 +1252,5 @@
   bindPwaLifecycle();
   applyTheme(store.settings.theme);
   renderAll();
+  applyUrlShortcutParams();
 })();

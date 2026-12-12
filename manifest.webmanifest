@@ -1,7 +1,7 @@
 {
   "name": "P-IDAS Pocket",
   "short_name": "P-IDAS Pocket",
-  "description": "P-IDAS Zero-Build 모바일 캡처·루틴 Spoke 및 순수 마크다운 Inbox 환류 도구",
+  "description": "P-IDAS Zero-Build 모바일 캡처·일일 체크인 Spoke 및 순수 마크다운 Inbox 환류 도구",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -21,6 +21,34 @@
       "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "3초 캡처",
+      "short_name": "캡처",
+      "description": "빠른 캡처 입력창으로 바로 진입",
+      "url": "./?tab=capture&focus=1",
+      "icons": [
+        {
+          "src": "./icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "일일 체크인",
+      "short_name": "체크인",
+      "description": "수면·핵심 목표·최대 누수 일일 체크인으로 바로 진입",
+      "url": "./?tab=daily",
+      "icons": [
+        {
+          "src": "./icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
     }
   ]
 }

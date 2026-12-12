@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const CACHE_VERSION = 'pidas-pocket-v1.2';
+  const CACHE_VERSION = 'pidas-pocket-v1.3';
   const STATIC_ASSETS = [
     './',
     './index.html',
@@ -48,13 +48,17 @@
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res && res.status === 200 && res.type === 'basic') {
+          if (res && res.status === 200 && res.type === 'basic' && !url.search) {
             const copy = res.clone();
             caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy)).catch(() => {});
           }
           return res;
         })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+        .catch(() =>
+          caches
+            .match(req, { ignoreSearch: req.mode === 'navigate' })
+            .then((cached) => cached || caches.match('./index.html'))
+        )
     );
   });
 })();
