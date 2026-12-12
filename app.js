@@ -32,6 +32,7 @@
 
   const ui = {
     themeMeta: document.querySelector('meta[name="theme-color"]'),
+    pwaBtn: document.getElementById('pwa-btn'),
     themeBtn: document.getElementById('theme-btn'),
     settingsBtn: document.getElementById('settings-btn'),
     expiryBanner: document.getElementById('expiry-banner'),
@@ -194,6 +195,141 @@
   let resetArmed = false;
   let resetArmTimer = null;
   let toastTimer = null;
+
+  // PWA Install & Update State
+  const isHttpOrigin = /^https?:$/.test(window.location.protocol);
+  let deferredInstallPrompt = null;
+  let waitingWorker = null;
+  let updateNotified = false;
+
+  function isStandaloneMode() {
+    if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
+      return true;
+    }
+    return Boolean(window.navigator && window.navigator.standalone);
+  }
+
+  function isIosSafari() {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    const isIos = /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isWebkit = /WebKit/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+    return isIos && isWebkit;
+  }
+
+  function syncPwaButton() {
+    if (!ui.pwaBtn) return;
+    if (waitingWorker) {
+      ui.pwaBtn.hidden = false;
+      ui.pwaBtn.textContent = '업데이트';
+      ui.pwaBtn.classList.remove('is-install');
+      ui.pwaBtn.classList.add('is-update');
+      return;
+    }
+    if (!isHttpOrigin || isStandaloneMode()) {
+      ui.pwaBtn.hidden = true;
+      return;
+    }
+    ui.pwaBtn.hidden = false;
+    ui.pwaBtn.textContent = '설치';
+    ui.pwaBtn.classList.remove('is-update');
+    ui.pwaBtn.classList.add('is-install');
+  }
+
+  async function handlePwaButtonClick() {
+    if (waitingWorker) {
+      try {
+        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      } catch {
+        window.location.reload();
+      }
+      return;
+    }
+    if (isStandaloneMode()) {
+      showToast('이미 홈 화면 앱으로 실행 중입니다.');
+      return;
+    }
+    if (deferredInstallPrompt) {
+      const promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      syncPwaButton();
+      try {
+        promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          showToast('홈 화면에 P-IDAS Pocket을 추가했습니다.');
+        }
+      } catch {
+        // ignore prompt errors
+      }
+      return;
+    }
+    if (isIosSafari()) {
+      showToast('Safari 공유 버튼(□↑) → "홈 화면에 추가"로 설치하세요.', 3000);
+      return;
+    }
+    showToast('브라우저 메뉴에서 "홈 화면에 추가" 또는 "앱 설치"를 선택하세요.', 2800);
+  }
+
+  function bindPwaLifecycle() {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      syncPwaButton();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      syncPwaButton();
+      showToast('P-IDAS Pocket 설치가 완료되었습니다.');
+    });
+
+    window.addEventListener('offline', () => {
+      showToast('오프라인 상태에서도 로컬 기록·환류 준비가 계속 동작합니다.');
+    });
+
+    if (isHttpOrigin && 'serviceWorker' in navigator) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloaded) return;
+        reloaded = true;
+        window.location.reload();
+      });
+
+      window.addEventListener('load', () => {
+        navigator.serviceWorker
+          .register('./sw.js', { scope: './' })
+          .then((reg) => {
+            if (reg.waiting) {
+              waitingWorker = reg.waiting;
+              syncPwaButton();
+              if (!updateNotified) {
+                updateNotified = true;
+                showToast('새 버전이 준비됐어요! 상단 [업데이트]를 눌러 적용하세요.', 3200);
+              }
+            }
+            reg.addEventListener('updatefound', () => {
+              const installing = reg.installing;
+              if (!installing) return;
+              installing.addEventListener('statechange', () => {
+                if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                  waitingWorker = reg.waiting || installing;
+                  syncPwaButton();
+                  if (!updateNotified) {
+                    updateNotified = true;
+                    showToast('새 버전이 다운로드됐어요! 상단 [업데이트]를 눌러 적용하세요.', 3200);
+                  }
+                }
+              });
+            });
+          })
+          .catch(() => {});
+      });
+    }
+
+    syncPwaButton();
+  }
 
   function saveStore() {
     try {
@@ -686,6 +822,10 @@
   }
 
   // Event Wiring
+  if (ui.pwaBtn) {
+    ui.pwaBtn.addEventListener('click', handlePwaButtonClick);
+  }
+
   ui.themeBtn.addEventListener('click', () => {
     const idx = THEMES.findIndex((t) => t.id === store.settings.theme);
     const next = THEMES[(idx + 1) % THEMES.length];
@@ -910,14 +1050,8 @@
     showToast('pidas_micro_pidas_pocket_v1 데이터만 초기화했습니다.');
   });
 
-  // Register Service Worker only on http(s) so file:// runs cleanly
-  if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
-    });
-  }
-
   // Init
+  bindPwaLifecycle();
   applyTheme(store.settings.theme);
   renderAll();
 })();

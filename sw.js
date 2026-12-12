@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const CACHE_VERSION = 'pidas-pocket-v1';
+  const CACHE_VERSION = 'pidas-pocket-v1.1';
   const STATIC_ASSETS = [
     './',
     './index.html',
